@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         再漫画 - 增加索引页
 // @namespace    http://tampermonkey.net/
-// @version      2026-12-27
+// @version      2026-12-30
 // @description  给再漫画增加索引页面。
 // @author       huomangrandian
 // @match        https://manhua.zaimanhua.com/*
@@ -95,6 +95,9 @@ function addIndexContent() {
   <div v-if="isLoading" class="zmh-index-loading">
     正在加载中……
   </div>
+  <div v-else-if="isError" class="zmh-index-error">
+    加载错误 <span @click="loadList()">重试</span>
+  </div>
   <div v-else class="zmh-index-container">
     <div v-for="item of list" class="zmh-comic-item">
       <div class="zmh-comic-cover" :title="item.name">
@@ -111,7 +114,7 @@ function addIndexContent() {
     </div>
   </div>
   <div v-if="page.total" class="zmh-pagination">
-    <div class="zmh-pagination-total">共 {{page.total}} 部</div>
+    <div class="zmh-pagination-total">每页 {{pageSize}} 部 / 共 {{page.total}} 部</div>
 
     <div class="zmh-pagination-item page-arrow" :class="{ disabled: page.index <= 1 }" @click="handleSwitchPageClick(page.index - 1)">←</div>
     <div class="zmh-pagination-item page-number">
@@ -141,13 +144,19 @@ function addIndexContent() {
         filterList: [],
         selectedFilter: { sortType: 1, theme: 0, cate: 0, status: 0, zone: 0 },
         isLoading: false,
+        isError: false,
+        isDoubleLoad: true,
         page: { index: 1, size: 18, total: 0, input: '1' },
         list: []
       }
     },
     computed: {
+      pageSize() {
+        return this.page.size * (this.isDoubleLoad ? 2 : 1)
+      },
+
       maxPage() {
-        return Math.ceil(this.page.total / this.page.size)
+        return Math.ceil(this.page.total / this.pageSize)
       }
     },
     methods: {
@@ -177,22 +186,41 @@ function addIndexContent() {
         this.reloadList()
       },
 
+      async fetchList(page = 1) {
+        const params = { page, ...this.selectedFilter }
+        return fetchAppApi('app/v1/comic/filter/list', params)
+      },
+
+      async fetchListDouble(page = 1) {
+        const [data, data2] = await Promise.all([
+          this.fetchList(page * 2 - 1),
+          this.fetchList(page * 2)
+        ])
+        return {
+          comicList: [].concat(data?.comicList, data2?.comicList),
+          totalNum: data.totalNum
+        }
+      },
+
       async loadList() {
         this.isLoading = true
+        this.isError = false
         try {
-          const params = { page: this.page.index, ...this.selectedFilter }
-          const { comicList = [], totalNum = 0 } = await fetchAppApi(
-            'app/v1/comic/filter/list',
-            params
+          const fecthFn = this.isDoubleLoad
+            ? this.fetchListDouble
+            : this.fetchList
+          const { comicList = [], totalNum = 0 } = await fecthFn(
+            this.page.index
           )
           this.list = comicList
           this.page.total = totalNum
           console.log(
-            `[再漫画索引页] 获取漫画列表(${JSON.stringify(params)})\n=> ${totalNum}`,
+            `[再漫画索引页] 获取漫画列表(共${totalNum}部)\n=> [Page${this.page.index}]`,
             comicList
           )
         } catch (error) {
           console.error('[再漫画索引页] 获取漫画列表', error)
+          this.isError = true
         }
         this.isLoading = false
       },
@@ -323,10 +351,14 @@ const INDEX_STYLES = `
   font-weight: bold;
   background-color: #0187c5;
 }
-.zmh-index-loading {
+.zmh-index-loading, .zmh-index-error {
   padding: 48px 0;
   font-size: 16px;
   text-align: center;
+}
+.zmh-index-error span {
+  cursor: pointer;
+  color: #0187c5;
 }
 .zmh-index-container{
   display: grid;
