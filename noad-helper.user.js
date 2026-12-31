@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         视频网站去广告+VIP解析
 // @namespace    http://tampermonkey.net/
-// @version      2.1.41
+// @version      2.1.42
 // @description  跳过视频网站前置广告
 // @author       huomangrandian
 // @match        https://*.youku.com/v_show/id_*
@@ -145,6 +145,20 @@ const _DATA_ = {
           } catch (error) {
             $logger.error('劫持_adManager._sdk.isPreload失败！', error)
           }
+          // 劫持adMap
+          try {
+            Object.defineProperty(playProxy._adManager._sdk, 'adMap', {
+              configurable: true, // 允许后续再次修改此属性的描述符
+              enumerable: true, // 允许在 for...in 循环中被枚举
+              get: () => ({}),
+              set: function (newValue) {
+                $logger.info('[阻止adMap赋值]', newValue)
+              }
+            })
+            $logger.info('劫持_adManager._sdk.adMap的获取与设置')
+          } catch (error) {
+            $logger.error('劫持_adManager._sdk.adMap失败！', error)
+          }
 
           // 隐藏水印
           GM_addStyle(
@@ -168,8 +182,8 @@ const _DATA_ = {
         const player = $store.player
         const playProxy = $store.playProxy
         try {
-          playProxy._adManager.adList = []
-          playProxy._adManager._sdk.adMap = {}
+          playProxy._adManager.currentAd = null
+          playProxy._adManager.nextAd = null
         } catch (error) {
           $logger.error('skipAD', '清空广告数据失败！', error)
         }
