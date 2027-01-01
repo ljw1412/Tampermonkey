@@ -134,30 +134,24 @@ const _DATA_ = {
           }
 
           // 尝试解决广告拦截导致45秒黑屏的问题
-          try {
-            Object.defineProperty(playProxy._adManager._sdk, 'isPreload', {
-              configurable: true, // 允许后续再次修改此属性的描述符
-              enumerable: true, // 允许在 for...in 循环中被枚举
-              get: () => true,
-              set: function (newValue) {}
-            })
-            $logger.info('劫持_adManager._sdk.isPreload的获取与设置')
-          } catch (error) {
-            $logger.error('劫持_adManager._sdk.isPreload失败！', error)
-          }
+          ObjectUtil.hookProperty({
+            obj: playProxy._adManager._sdk,
+            prop: 'isPreload',
+            get: true
+          })
           // 劫持adMap
-          try {
-            Object.defineProperty(playProxy._adManager._sdk, 'adMap', {
-              configurable: true, // 允许后续再次修改此属性的描述符
-              enumerable: true, // 允许在 for...in 循环中被枚举
-              get: () => ({}),
-              set: function (newValue) {
-                $logger.info('[阻止adMap赋值]', newValue)
-              }
+          ObjectUtil.hookProperty({
+            obj: playProxy._adManager._sdk,
+            prop: 'adMap',
+            get: {}
+          })
+          // 劫持其他广告相关
+          for (const prop of ['currentAd', 'nextAd']) {
+            ObjectUtil.hookProperty({
+              obj: playProxy._adManager,
+              prop: prop,
+              get: null
             })
-            $logger.info('劫持_adManager._sdk.adMap的获取与设置')
-          } catch (error) {
-            $logger.error('劫持_adManager._sdk.adMap失败！', error)
           }
 
           // 隐藏水印
@@ -181,12 +175,12 @@ const _DATA_ = {
       skipAD: () => {
         const player = $store.player
         const playProxy = $store.playProxy
-        try {
-          playProxy._adManager.currentAd = null
-          playProxy._adManager.nextAd = null
-        } catch (error) {
-          $logger.error('skipAD', '清空广告数据失败！', error)
-        }
+        // try {
+        //   playProxy._adManager.currentAd = null
+        //   playProxy._adManager.nextAd = null
+        // } catch (error) {
+        //   $logger.error('skipAD', '清空广告数据失败！', error)
+        // }
         try {
           if (playProxy && playProxy._adManager) {
             $logger.info('skipAD', '发现adManager，尝试跳过广告……')
@@ -790,6 +784,42 @@ const ObjectUtil = {
   },
   isElement(el) {
     return el instanceof Element
+  },
+  /**
+   * 劫持对象属性，拦截读取和赋值行为
+   *
+   * @param {Object} options - 配置项
+   * @param {Object} options.obj - 目标对象
+   * @param {string} options.prop - 要劫持的属性名
+   * @param {*} [options.get] - 读取拦截：传函数则作为 getter 调用，传其他值则固定返回该值，不传则返回当前真实值
+   * @param {Function} [options.set] - 赋值拦截：接收 (newValue, originalValue)，返回要写入的新值；不传则静默阻止赋值
+   */
+  hookProperty(options) {
+    try {
+      const { obj, prop, get, set } = options
+      let originalValue = obj[prop]
+      const hasGet = 'get' in options
+      Object.defineProperty(obj, prop, {
+        configurable: true,
+        enumerable: true,
+        get: function () {
+          if (hasGet) {
+            return typeof get === 'function' ? get.call(this) : get
+          }
+          return originalValue
+        },
+        set: function (newValue) {
+          if (typeof set === 'function') {
+            $logger.info(`[hook:${prop}] 转写设置`, newValue)
+            originalValue = set.call(this, newValue, originalValue)
+          } else {
+            $logger.info(`[hook:${prop}] 阻止设置`, newValue)
+          }
+        }
+      })
+    } catch (e) {
+      $logger.error(`[hookProperty] 劫持失败`, options, e)
+    }
   }
 }
 
